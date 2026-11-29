@@ -107,6 +107,9 @@ jobs:
   core_stella2014:
     uses: ./.github/workflows/build-stella2014.yml
 
+  core_stella2023:
+    uses: ./.github/workflows/build-stella2023.yml
+
   core_swanstation:
     uses: ./.github/workflows/build-swanstation.yml
 
