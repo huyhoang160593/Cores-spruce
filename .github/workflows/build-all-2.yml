@@ -149,6 +149,3 @@ jobs:
   core_x1:
     uses: ./.github/workflows/build-x1.yml
 
-  core_yabasanshiro:
-    uses: ./.github/workflows/build-yabasanshiro.yml
-
