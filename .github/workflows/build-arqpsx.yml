@@ -61,7 +61,7 @@ jobs:
         run: |
           docker run --rm -v ${{ github.workspace }}/arqpsx:/arqpsx -v ${{ github.workspace }}/output:/output -w /arqpsx cores-arm64 \
             bash -c '
-              cmake -S . -B build-arm64 -DCMAKE_BUILD_TYPE=Release \
+              env -u CMAKE_TOOLCHAIN_FILE cmake -S . -B build-arm64 -DCMAKE_TOOLCHAIN_FILE=/opt/toolchain.cmake -DCMAKE_BUILD_TYPE=Release \
               && cmake --build build-arm64 -j$(nproc) --target arq_psx_libretro \
               && cp build-arm64/arq_psx_libretro.so /output/cores64/
             '
@@ -71,7 +71,7 @@ jobs:
           mkdir -p output/cores
           docker run --rm -v ${{ github.workspace }}/arqpsx:/arqpsx -v ${{ github.workspace }}/output:/output -w /arqpsx cores-armhf \
             bash -c '
-              cmake -S . -B build-armhf -DCMAKE_BUILD_TYPE=Release \
+              env -u CMAKE_TOOLCHAIN_FILE cmake -S . -B build-armhf -DCMAKE_TOOLCHAIN_FILE=/opt/toolchain.cmake -DCMAKE_BUILD_TYPE=Release \
                 -DCMAKE_C_FLAGS="-mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard" \
                 -DCMAKE_CXX_FLAGS="-mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard" \
               && cmake --build build-armhf -j$(nproc) --target arq_psx_libretro \

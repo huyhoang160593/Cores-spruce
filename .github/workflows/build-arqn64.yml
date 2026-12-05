@@ -59,7 +59,7 @@ jobs:
         run: |
           docker run --rm -v ${{ github.workspace }}/arqn64:/arqn64 -v ${{ github.workspace }}/output:/output -w /arqn64 cores-arm64 \
             bash -c '
-              cmake -S . -B build-arm64 -DCMAKE_BUILD_TYPE=Release -DARQ_N64_TUNE=OFF \
+              env -u CMAKE_TOOLCHAIN_FILE cmake -S . -B build-arm64 -DCMAKE_TOOLCHAIN_FILE=/opt/toolchain.cmake -DCMAKE_BUILD_TYPE=Release -DARQ_N64_TUNE=OFF \
               && cmake --build build-arm64 -j$(nproc) --target arq_n64_libretro \
               && cp build-arm64/arq_n64_libretro.so /output/cores64/
             '

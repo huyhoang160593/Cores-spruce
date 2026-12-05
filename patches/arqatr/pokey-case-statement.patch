@@ -1,0 +1,8 @@
+--- a/src/common/pokey.c
++++ b/src/common/pokey.c
+@@ -251,6 +251,7 @@ uint8_t pokeyRead(struct Pokey* p, uint16_t address) {
+ 	case 10:
++		;
+ 		// RANDOM: the generator's bits inverted; in init mode ones fill it from the top a cycle
+ 		// at a time, from two cycles in
+ 		uint8_t fill = 0;
