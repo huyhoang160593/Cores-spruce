@@ -54,7 +54,6 @@ jobs:
             git -C pokedaisy checkout "$REF"
           fi
           git -C pokedaisy submodule update --init third_party/mgba third_party/armgba third_party/zlib
-          git -C pokedaisy submodule update --remote third_party/armgba
           git -C pokedaisy submodule update --init --recursive third_party/dsperate-lr
           mkdir -p output/info
           cat > output/info/pokedaisy_gbc.info <<'EOF'
