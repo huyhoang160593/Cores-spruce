@@ -67,13 +67,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ant fonts-dejavu-core
           cd freej2me
-          ant -Dsource.version=8 -Dtarget.version=8 jar-libretro
+          ant jar-libretro
           ls -l build/
           MAJOR=$(unzip -p build/freej2me_plus-lr.jar \
             org/recompile/mobile/Mobile.class | od -An -tx1 -j6 -N2 | tr -d ' \n')
           echo "jar class major: $MAJOR"
-          [ "$MAJOR" = "0034" ] || {
-            echo "::error::jar class major $MAJOR, expected 0034 (Java 8)"; exit 1; }
+          [ "$MAJOR" = "0031" ] || {
+            echo "::error::jar class major $MAJOR, expected 0031 (control)"; exit 1; }
 
       - name: Download Docker images
         env:
