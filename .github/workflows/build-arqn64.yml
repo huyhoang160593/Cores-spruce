@@ -1,0 +1,91 @@
+name: Build arqn64
+
+on:
+  workflow_dispatch:
+    inputs:
+      core_ref:
+        description: 'Core git ref (commit/tag/branch, blank for latest)'
+        default: ''
+  workflow_call:
+    inputs:
+      core_ref:
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ensure beta release exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="beta-${{ github.ref_name }}"
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" \
+              --target "${{ github.ref_name }}" \
+              --title "Beta Build (${{ github.ref_name }})" \
+              --prerelease \
+              --notes "Core builds from ${{ github.ref_name }}" \
+            || true
+
+      - name: Download Docker images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download toolchains --pattern "cores-arm64.tar.gz" --dir .
+
+      - name: Load Docker images
+        run: |
+          gunzip -c cores-arm64.tar.gz | docker load
+
+      - name: Clone arqN64
+        run: |
+          git clone https://github.com/Arqulation/arqN64.git arqn64
+          REF="${{ inputs.core_ref }}"
+          if [ -n "$REF" ]; then
+            git -C arqn64 checkout "$REF"
+          fi
+          git -C arqn64 submodule update --init --recursive
+          mkdir -p output/cores64 output/info
+          cp arqn64/libretro/arq_n64_libretro.info output/info/
+
+      - name: Build arm64
+        run: |
+          docker run --rm -v ${{ github.workspace }}/arqn64:/arqn64 -v ${{ github.workspace }}/output:/output -w /arqn64 cores-arm64 \
+            bash -c '
+              cmake -S . -B build-arm64 -DCMAKE_BUILD_TYPE=Release -DARQ_N64_TUNE=OFF \
+              && cmake --build build-arm64 -j$(nproc) --target arq_n64_libretro \
+              && cp build-arm64/arq_n64_libretro.so /output/cores64/
+            '
+
+      - name: Check architectures and glibc floor
+        run: |
+          for so in output/cores64/arq_n64_libretro.so; do
+            [ -f "$so" ] || continue
+            file "$so"
+            echo "Newest glibc symbol: $(objdump -T "$so" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)"
+          done
+          if [ -f output/cores64/arq_n64_libretro.so ]; then
+            file output/cores64/arq_n64_libretro.so | grep -q aarch64 || { echo "::error::arm64 build is not aarch64"; exit 1; }
+          fi
+
+      - name: Package and upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd output
+          CONTENTS="info/"
+          [ -f cores64/arq_n64_libretro.so ] && CONTENTS="$CONTENTS cores64/"
+          if [ -f cores64/arq_n64_libretro.so ]; then
+            zip -r arq_n64_libretro.zip $CONTENTS
+            gh release upload "beta-${{ github.ref_name }}" arq_n64_libretro.zip --clobber
+          else
+            echo "::error::No builds succeeded for arqn64"
+            exit 1
+          fi

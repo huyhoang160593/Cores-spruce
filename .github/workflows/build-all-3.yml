@@ -8,20 +8,32 @@ permissions:
   contents: write
 
 jobs:
-  core_armgba:
-    uses: ./.github/workflows/build-armgba.yml
+  core_arqgba:
+    uses: ./.github/workflows/build-arqgba.yml
 
-  core_armn64:
-    uses: ./.github/workflows/build-armn64.yml
+  core_arqn64:
+    uses: ./.github/workflows/build-arqn64.yml
 
-  core_armnes:
-    uses: ./.github/workflows/build-armnes.yml
+  core_arqnes:
+    uses: ./.github/workflows/build-arqnes.yml
 
-  core_armnes_arcade:
-    uses: ./.github/workflows/build-armnes_arcade.yml
+  core_arqnes_arcade:
+    uses: ./.github/workflows/build-arqnes_arcade.yml
 
-  core_armsnes:
-    uses: ./.github/workflows/build-armsnes.yml
+  core_arqsnes:
+    uses: ./.github/workflows/build-arqsnes.yml
+
+  core_arqpsx:
+    uses: ./.github/workflows/build-arqpsx.yml
+
+  core_arqsat:
+    uses: ./.github/workflows/build-arqsat.yml
+
+  core_arqatr:
+    uses: ./.github/workflows/build-arqatr.yml
+
+  core_arqgen:
+    uses: ./.github/workflows/build-arqgen.yml
 
   core_dsperate:
     uses: ./.github/workflows/build-dsperate.yml

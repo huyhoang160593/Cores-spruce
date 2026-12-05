@@ -1,0 +1,114 @@
+name: Build arqatr
+
+on:
+  workflow_dispatch:
+    inputs:
+      core_ref:
+        description: 'Core git ref (commit/tag/branch, blank for latest)'
+        default: ''
+  workflow_call:
+    inputs:
+      core_ref:
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ensure beta release exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="beta-${{ github.ref_name }}"
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" \
+              --target "${{ github.ref_name }}" \
+              --title "Beta Build (${{ github.ref_name }})" \
+              --prerelease \
+              --notes "Core builds from ${{ github.ref_name }}" \
+            || true
+
+      - name: Download Docker images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download toolchains --pattern "cores-arm64.tar.gz" --dir .
+          gh release download toolchains --pattern "cores-armhf.tar.gz" --dir .
+
+      - name: Load Docker images
+        run: |
+          gunzip -c cores-arm64.tar.gz | docker load
+          gunzip -c cores-armhf.tar.gz | docker load
+
+      - name: Clone arqATR
+        run: |
+          git clone https://github.com/Arqulation/arqATR.git arqatr
+          REF="${{ inputs.core_ref }}"
+          if [ -n "$REF" ]; then
+            git -C arqatr checkout "$REF"
+          fi
+          git -C arqatr submodule update --init --recursive
+          mkdir -p output/cores64 output/info
+          cp arqatr/libretro/arq_atr_libretro.info output/info/
+
+      - name: Build arm64
+        run: |
+          docker run --rm -v ${{ github.workspace }}/arqatr:/arqatr -v ${{ github.workspace }}/output:/output -w /arqatr cores-arm64 \
+            bash -c '
+              cmake -S . -B build-arm64 -DCMAKE_BUILD_TYPE=Release \
+              && cmake --build build-arm64 -j$(nproc) --target arq_atr_libretro \
+              && cp build-arm64/arq_atr_libretro.so /output/cores64/
+            '
+
+      - name: Build armhf
+        run: |
+          mkdir -p output/cores
+          docker run --rm -v ${{ github.workspace }}/arqatr:/arqatr -v ${{ github.workspace }}/output:/output -w /arqatr cores-armhf \
+            bash -c '
+              cmake -S . -B build-armhf -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_C_FLAGS="-mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard" \
+                -DCMAKE_CXX_FLAGS="-mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard" \
+              && cmake --build build-armhf -j$(nproc) --target arq_atr_libretro \
+              && cp build-armhf/arq_atr_libretro.so /output/cores/
+            '
+
+      - name: Check architectures and glibc floor
+        run: |
+          for so in output/cores64/arq_atr_libretro.so output/cores/arq_atr_libretro.so; do
+            [ -f "$so" ] || continue
+            file "$so"
+            echo "Newest glibc symbol: $(objdump -T "$so" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)"
+          done
+          if [ -f output/cores64/arq_atr_libretro.so ]; then
+            file output/cores64/arq_atr_libretro.so | grep -q aarch64 || { echo "::error::arm64 build is not aarch64"; exit 1; }
+          fi
+          if [ -f output/cores/arq_atr_libretro.so ]; then
+            file output/cores/arq_atr_libretro.so | grep -q 'ARM, EABI5' || { echo "::error::armhf build is not 32-bit ARM"; exit 1; }
+            NEWEST=$(objdump -T output/cores/arq_atr_libretro.so | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+            if [ "$(printf '%s\n' "$NEWEST" GLIBC_2.23 | sort -V | tail -1)" != GLIBC_2.23 ]; then
+              echo "::error::armhf needs $NEWEST, A30 has glibc 2.23"
+              exit 1
+            fi
+          fi
+
+      - name: Package and upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd output
+          CONTENTS="info/"
+          [ -f cores64/arq_atr_libretro.so ] && CONTENTS="$CONTENTS cores64/"
+          [ -f cores/arq_atr_libretro.so ] && CONTENTS="$CONTENTS cores/"
+          if [ -f cores64/arq_atr_libretro.so ] || [ -f cores/arq_atr_libretro.so ]; then
+            zip -r arq_atr_libretro.zip $CONTENTS
+            gh release upload "beta-${{ github.ref_name }}" arq_atr_libretro.zip --clobber
+          else
+            echo "::error::No builds succeeded for arqatr"
+            exit 1
+          fi

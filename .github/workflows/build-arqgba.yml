@@ -1,4 +1,4 @@
-name: Build armsnes
+name: Build arqgba
 
 on:
   workflow_dispatch:
@@ -46,51 +46,51 @@ jobs:
           gunzip -c cores-arm64.tar.gz | docker load
           gunzip -c cores-armhf.tar.gz | docker load
 
-      - name: Clone armSNES
+      - name: Clone arqGBA
         run: |
-          git clone https://github.com/MagnominusGit/armSNES.git armsnes
+          git clone https://github.com/Arqulation/arqGBA.git arqgba
           REF="${{ inputs.core_ref }}"
           if [ -n "$REF" ]; then
-            git -C armsnes checkout "$REF"
+            git -C arqgba checkout "$REF"
           fi
-          git -C armsnes submodule update --init --recursive
-          mkdir -p output
-          mkdir -p output/info
-          cp armsnes/libretro/armsnes_libretro.info output/info/
+          git -C arqgba submodule update --init --recursive
+          mkdir -p output/cores64 output/info
+          cp arqgba/libretro/arq_gba_libretro.info output/info/
 
       - name: Build arm64
         run: |
-          mkdir -p output/cores64
-          docker run --rm -v ${{ github.workspace }}/armsnes:/armsnes -v ${{ github.workspace }}/output:/output -w /armsnes cores-arm64 \
+          docker run --rm -v ${{ github.workspace }}/arqgba:/arqgba -v ${{ github.workspace }}/output:/output -w /arqgba cores-arm64 \
             bash -c '
               cmake -S . -B build-arm64 -DCMAKE_BUILD_TYPE=Release \
-              && cmake --build build-arm64 -j$(nproc) --target armsnes_libretro \
-              && cp build-arm64/armsnes_libretro.so /output/cores64/
+              && cmake --build build-arm64 -j$(nproc) --target arq_gba_libretro \
+              && cp build-arm64/arq_gba_libretro.so /output/cores64/
             '
+
       - name: Build armhf
         run: |
           mkdir -p output/cores
-          docker run --rm -v ${{ github.workspace }}/armsnes:/armsnes -v ${{ github.workspace }}/output:/output -w /armsnes cores-armhf \
+          docker run --rm -v ${{ github.workspace }}/arqgba:/arqgba -v ${{ github.workspace }}/output:/output -w /arqgba cores-armhf \
             bash -c '
               cmake -S . -B build-armhf -DCMAKE_BUILD_TYPE=Release \
                 -DCMAKE_C_FLAGS="-mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard" \
                 -DCMAKE_CXX_FLAGS="-mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard" \
-              && cmake --build build-armhf -j$(nproc) --target armsnes_libretro \
-              && cp build-armhf/armsnes_libretro.so /output/cores/
+              && cmake --build build-armhf -j$(nproc) --target arq_gba_libretro \
+              && cp build-armhf/arq_gba_libretro.so /output/cores/
             '
+
       - name: Check architectures and glibc floor
         run: |
-          for so in output/cores64/armsnes_libretro.so output/cores/armsnes_libretro.so; do
+          for so in output/cores64/arq_gba_libretro.so output/cores/arq_gba_libretro.so; do
             [ -f "$so" ] || continue
             file "$so"
             echo "Newest glibc symbol: $(objdump -T "$so" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)"
           done
-          if [ -f output/cores64/armsnes_libretro.so ]; then
-            file output/cores64/armsnes_libretro.so | grep -q aarch64 || { echo "::error::arm64 build is not aarch64"; exit 1; }
+          if [ -f output/cores64/arq_gba_libretro.so ]; then
+            file output/cores64/arq_gba_libretro.so | grep -q aarch64 || { echo "::error::arm64 build is not aarch64"; exit 1; }
           fi
-          if [ -f output/cores/armsnes_libretro.so ]; then
-            file output/cores/armsnes_libretro.so | grep -q 'ARM, EABI5' || { echo "::error::armhf build is not 32-bit ARM"; exit 1; }
-            NEWEST=$(objdump -T output/cores/armsnes_libretro.so | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+          if [ -f output/cores/arq_gba_libretro.so ]; then
+            file output/cores/arq_gba_libretro.so | grep -q 'ARM, EABI5' || { echo "::error::armhf build is not 32-bit ARM"; exit 1; }
+            NEWEST=$(objdump -T output/cores/arq_gba_libretro.so | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
             if [ "$(printf '%s\n' "$NEWEST" GLIBC_2.23 | sort -V | tail -1)" != GLIBC_2.23 ]; then
               echo "::error::armhf needs $NEWEST, A30 has glibc 2.23"
               exit 1
@@ -102,14 +102,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd output
-          CONTENTS=""
-          [ -f cores64/armsnes_libretro.so ] && CONTENTS="$CONTENTS cores64/"
-          [ -f cores/armsnes_libretro.so ] && CONTENTS="$CONTENTS cores/"
-          [ -f info/armsnes_libretro.info ] && CONTENTS="$CONTENTS info/"
-          if [ -f cores64/armsnes_libretro.so ] || [ -f cores/armsnes_libretro.so ]; then
-            zip -r armsnes_libretro.zip $CONTENTS
-            gh release upload "beta-${{ github.ref_name }}" armsnes_libretro.zip --clobber
+          CONTENTS="info/"
+          [ -f cores64/arq_gba_libretro.so ] && CONTENTS="$CONTENTS cores64/"
+          [ -f cores/arq_gba_libretro.so ] && CONTENTS="$CONTENTS cores/"
+          if [ -f cores64/arq_gba_libretro.so ] || [ -f cores/arq_gba_libretro.so ]; then
+            zip -r arq_gba_libretro.zip $CONTENTS
+            gh release upload "beta-${{ github.ref_name }}" arq_gba_libretro.zip --clobber
           else
-            echo "::error::No builds succeeded for armsnes"
+            echo "::error::No builds succeeded for arqgba"
             exit 1
           fi
