@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# yabasanshiro-libretro: cores-experimental standalone recipe yabasanshiro-libretro (9f6b4d3), as `cores.py standalone script` renders it,
+# yabasanshiro-libretro: cores-experimental standalone recipe yabasanshiro-libretro (f6aaaed), as `cores.py standalone script` renders it,
 # with patches at /work/patches/. Runs in cores-standalone-yabasanshiro-pgo:v2 (archive cores-standalone-yabasanshiro-pgo-v2.tar.gz).
 set -euo pipefail
 trap 'chown -R "$OUTPUT_UID:$OUTPUT_GID" /output' EXIT
@@ -35,7 +35,7 @@ make -j"$(nproc)" platform=arm64 FORCE_GLES=1 CC=/tmp/wrap/gcc CXX=/tmp/wrap/g++
 install -D -m 0755 yabasanshiro_libretro.so /build/out/yabasanshiro_libretro.so
 "${WRAP_CROSS}strip" --strip-unneeded /build/out/yabasanshiro_libretro.so
 mkdir -p /output/dist
-install -D -m 0755 /build/out/yabasanshiro_libretro.so /output/dist/yabasanshiro_generic_libretro.so
+install -D -m 0755 /build/out/yabasanshiro_libretro.so /output/dist/yabasanshiro_libretro.so
 (cd /output/dist && find . -type f | LC_ALL=C sort | while read -r file; do
   if aarch64-linux-gnu-readelf -h "$file" >/dev/null 2>&1; then
     aarch64-linux-gnu-readelf -d "$file" | awk -v file="${file#./}" '/\((NEEDED|SONAME)\)/ { match($0, /\[.*\]/); kind = ($2 ~ /NEEDED/) ? "needed" : "soname"; print file "\t" kind "\t" substr($0, RSTART + 1, RLENGTH - 2) }'

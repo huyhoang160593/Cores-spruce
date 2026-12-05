@@ -1,22 +1,64 @@
 name: Build yabasanshiro
 
+# YabaSanshiro libretro core (Saturn) for every 64-bit device, built with PGO. Each build runs its cores-experimental recipe
+# (scripts/standalone/) in that repo's image from its toolchains release.
+
 on:
   workflow_dispatch:
-    inputs:
-      core_ref:
-        description: 'Core git ref (commit/tag/branch); default: the commit cores-experimental tested, blank for latest'
-        default: 'f448097b69a6037246a08e9dc09eabaa420d7893'
   workflow_call:
-    inputs:
-      core_ref:
-        type: string
-        default: 'f448097b69a6037246a08e9dc09eabaa420d7893'
 
 permissions:
   contents: write
 
 jobs:
   build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        recipe: [yabasanshiro-libretro]
+    env:
+      RECIPE: ${{ matrix.recipe }}
+      MANIFEST: scripts/standalone/yabasanshiro.json
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download, check and load the image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          found="$(python3 -c 'import json, sys; r = json.load(open(sys.argv[1]))[sys.argv[2]]; print(r["archive"], r["archive_sha256"])' "$MANIFEST" "$RECIPE")"
+          read -r archive sha <<< "$found"
+          gh release download toolchains -R spruceUI/cores-experimental --pattern "$archive" --dir "$RUNNER_TEMP"
+          echo "$sha  $RUNNER_TEMP/$archive" | sha256sum -c -
+          # docker load prints the image's tag, or only its ID on a containerd image store.
+          image="$(gunzip -c "$RUNNER_TEMP/$archive" | docker load | sed -n 's/^Loaded image\( ID\)\{0,1\}: //p' | tail -1)"
+          test -n "$image"
+          rm "$RUNNER_TEMP/$archive"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          df -h / | tail -1
+
+      - name: Build
+        run: |
+          mkdir -p output
+          docker run --rm -e OUTPUT_UID="$(id -u)" -e OUTPUT_GID="$(id -g)" \
+            -v "$GITHUB_WORKSPACE:/work:ro" -v "$GITHUB_WORKSPACE/output:/output" "$IMAGE" \
+            bash -l "/work/scripts/standalone/$RECIPE.sh"
+
+      - name: Check and lay out the card files
+        run: python3 scripts/standalone/check.py "$MANIFEST" "$RECIPE" output card
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: card-${{ matrix.recipe }}
+          path: card/
+          if-no-files-found: error
+          # Cores go under RetroArch/.retroarch/, which upload-artifact skips by default.
+          include-hidden-files: true
+
+  package:
+    needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -26,66 +68,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="beta-${{ github.ref_name }}"
-          gh release view "$TAG" >/dev/null 2>&1 || \
-            gh release create "$TAG" \
+          gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1 || \
+            gh release create "$TAG" -R "${{ github.repository }}" \
               --target "${{ github.ref_name }}" \
               --title "Beta Build (${{ github.ref_name }})" \
               --prerelease \
               --notes "Core builds from ${{ github.ref_name }}" \
             || true
 
-      - name: Download Docker images
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download toolchains --pattern "cores-arm64.tar.gz" --dir .
-          gh release download toolchains --pattern "cores-armhf.tar.gz" --dir .
-
-      - name: Load Docker images
-        run: |
-          gunzip -c cores-arm64.tar.gz | docker load
-          gunzip -c cores-armhf.tar.gz | docker load
-
-      - name: Build arm64
-        run: |
-          mkdir -p output/cores64
-          docker run --rm -v ${{ github.workspace }}/output:/output cores-arm64 \
-            bash -c '
-              set -e
-              ./libretro-fetch.sh yabasanshiro
-              REF="${{ inputs.core_ref }}"
-              if [ -n "$REF" ]; then
-                git -C libretro-yabasanshiro fetch origin "$REF"
-                git -C libretro-yabasanshiro checkout --detach FETCH_HEAD
-                git -C libretro-yabasanshiro submodule update --init --recursive
-              fi
-
-              # YabaSanshiro incorrectly adds the x86-only SSE flag
-              # when cross-compiling for ARM.
-              grep -RIl --exclude-dir=.git -- "-mfpmath=sse" libretro-yabasanshiro |
-                xargs -r sed -i "s/-mfpmath=sse//g"
-
-              ./libretro-build.sh yabasanshiro
-              cp dist/unix/yabasanshiro_libretro.so /output/cores64/
-            '
-      - name: Grab info file
-        run: |
-          docker run --rm -v ${{ github.workspace }}/output:/output cores-arm64 \
-            bash -c 'mkdir -p /output/info && cp dist/info/yabasanshiro_libretro.info /output/info/ 2>/dev/null || true'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: card-*
+          path: card
+          merge-multiple: true
 
       - name: Package and upload
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cd output
-          CONTENTS=""
-          [ -f cores64/yabasanshiro_libretro.so ] && CONTENTS="$CONTENTS cores64/"
-          [ -f cores/yabasanshiro_libretro.so ] && CONTENTS="$CONTENTS cores/"
-          [ -f info/yabasanshiro_libretro.info ] && CONTENTS="$CONTENTS info/"
-          if [ -n "$CONTENTS" ]; then
-            zip -r yabasanshiro_libretro.zip $CONTENTS
-            gh release upload "beta-${{ github.ref_name }}" yabasanshiro_libretro.zip --clobber
-          else
-            echo "::error::No builds succeeded for yabasanshiro"
-            exit 1
-          fi
+          # The core's own release layout, as the other workflows here package it.
+          mkdir -p pkg/cores64
+          cp card/RetroArch/.retroarch/cores64/yabasanshiro_libretro.so pkg/cores64/
+          (cd pkg && zip -qr ../yabasanshiro_libretro.zip .)
+          unzip -l yabasanshiro_libretro.zip
+          gh release upload "beta-${{ github.ref_name }}" yabasanshiro_libretro.zip --clobber -R "${{ github.repository }}"
