@@ -30,7 +30,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Ensure beta release exists
         env:
@@ -54,19 +54,26 @@ jobs:
           git log -1 --oneline
           echo "FJ_SHA=$(git rev-parse --short HEAD)" >> $GITHUB_ENV
 
-      # build.xml targets source/target 1.6, which only JDK 8 still accepts
-      - uses: actions/setup-java@v4
+      # build.xml defaults to source/target 1.5, which only JDK 8 still accepts.
+      # Compile at 8 so the jar carries class files major 52 (StackMapTable).
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '8'
 
       - name: Build jar
         run: |
+          set -e
           sudo apt-get update
           sudo apt-get install -y ant fonts-dejavu-core
           cd freej2me
-          ant
+          ant -Dsource.version=8 -Dtarget.version=8 jar-libretro
           ls -l build/
+          MAJOR=$(unzip -p build/freej2me_plus-lr.jar \
+            org/recompile/mobile/Mobile.class | od -An -tx1 -j6 -N2 | tr -d ' \n')
+          echo "jar class major: $MAJOR"
+          [ "$MAJOR" = "0034" ] || {
+            echo "::error::jar class major $MAJOR, expected 0034 (Java 8)"; exit 1; }
 
       - name: Download Docker images
         env:
@@ -87,7 +94,7 @@ jobs:
             image="$1"; cc="$2"; out="$3"; expect="$4"
             docker run --rm -v ${{ github.workspace }}:/work \
               -w /work/freej2me/src/libretro "$image" \
-              sh -c "make clean >/dev/null 2>&1; make platform=unix CC=$cc CXX=$cc"
+              sh -c "make clean >/dev/null 2>&1; make -j\$(nproc) platform=unix CC=$cc CXX=$cc"
             cp freej2me/src/libretro/freej2me_plus_libretro.so "$out"
             file "$out"
             file "$out" | grep -q "$expect" || {
