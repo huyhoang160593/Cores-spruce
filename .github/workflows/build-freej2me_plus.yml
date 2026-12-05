@@ -52,6 +52,10 @@ jobs:
           REF="${{ inputs.core_ref }}"
           if [ -n "$REF" ]; then git checkout "$REF"; fi
           git log -1 --oneline
+          # No bundled runtime archive here: the core falls back to the JRE and
+          # jar we ship. Keep that supported path quiet instead of showing the
+          # "runtime not found" notification on every launch.
+          patch -p1 < "${GITHUB_WORKSPACE}/patches/freej2me-plus/0001-no-runtime-notification-on-jar-fallback.patch"
           echo "FJ_SHA=$(git rev-parse --short HEAD)" >> $GITHUB_ENV
 
       # build.xml defaults to source/target 1.5, which only JDK 8 still accepts.
